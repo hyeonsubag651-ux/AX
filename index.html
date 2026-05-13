@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>K-Bible Translator</title>
+    <style>
+        :root { --main-color: #2e7d32; --bg-color: #f1f8e9; }
+        body { font-family: 'Nanum Myeongjo', serif; background: var(--bg-color); margin: 0; padding: 15px; display: flex; flex-direction: column; align-items: center; }
+        .app-container { background: white; width: 100%; max-width: 500px; border-radius: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.1); overflow: hidden; border: 1px solid #c8e6c9; }
+        .header { background: var(--main-color); color: white; padding: 20px; text-align: center; }
+        .header h1 { margin: 0; font-size: 1.3rem; }
+        
+        .search-box { padding: 15px; background: #fff; display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid #eee; }
+        .input-row { display: flex; gap: 8px; }
+        input { flex: 1; padding: 12px; border: 2px solid #ddd; border-radius: 8px; font-size: 1rem; outline: none; }
+        input:focus { border-color: var(--main-color); }
+        .btn-search { background: var(--main-color); color: white; border: none; padding: 0 15px; border-radius: 8px; font-weight: bold; cursor: pointer; }
+        
+        .result-container { padding: 20px; min-height: 250px; color: #333; }
+        .verse-title { font-size: 1.1rem; font-weight: bold; color: var(--main-color); margin-bottom: 10px; display: block; border-bottom: 1px solid #eee; padding-bottom: 5px; }
+        .original-text { font-size: 0.95rem; color: #666; font-style: italic; margin-bottom: 15px; background: #f9f9f9; padding: 10px; border-radius: 8px; }
+        .translated-text { font-size: 1.2rem; line-height: 1.7; font-weight: 500; color: #1b5e20; word-break: keep-all; }
+        
+        .action-bar { padding: 15px; display: flex; gap: 10px; background: #fafafa; }
+        .btn-action { flex: 1; padding: 12px; border: 1px solid #ddd; border-radius: 8px; background: white; cursor: pointer; font-size: 0.9rem; font-weight: bold; }
+        .loading-msg { text-align: center; color: #666; font-size: 0.9rem; margin-top: 50px; }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <div class="header">
+        <h1>성경 번역 검색기</h1>
+    </div>
+    
+    <div class="search-box">
+        <div class="input-row">
+            <input type="text" id="bibleInput" placeholder="예: 요한복음 3:16 / 창세기 1:1">
+            <button class="btn-search" onclick="processAll()">검색/번역</button>
+        </div>
+    </div>
+
+    <div class="result-container" id="resultView">
+        <div class="loading-msg">한글로 성경 구절을 입력하고 검색하세요.</div>
+    </div>
+
+    <div class="action-bar">
+        <button class="btn-action" onclick="copyVerse()">번역 내용 복사</button>
+    </div>
+</div>
+
+<script>
+    const bibleMap = {
+        "창세기": "Genesis", "창": "Genesis", "출애굽기": "Exodus", "출": "Exodus",
+        "레위기": "Leviticus", "레": "Leviticus", "민수기": "Numbers", "민": "Numbers",
+        "신명기": "Deuteronomy", "신": "Deuteronomy", "마태복음": "Matthew", "마태": "Matthew",
+        "마가복음": "Mark", "마가": "Mark", "누가복음": "Luke", "누가": "Luke",
+        "요한복음": "John", "요한": "John", "요": "John", "사도행전": "Acts",
+        "로마서": "Romans", "로": "Romans", "계시록": "Revelation", "요한계시록": "Revelation"
+    };
+
+    async function processAll() {
+        const input = document.getElementById('bibleInput').value.trim();
+        const resultView = document.getElementById('resultView');
+        
+        if (!input) return alert("구절을 입력하세요!");
+
+        // 1. 한글 이름을 영어로 변환
+        const match = input.match(/^([가-힣]+)\s*(\d+.*)$/);
+        let engQuery = input;
+        if (match) {
+            engQuery = `${bibleMap[match[1]] || match[1]} ${match[2]}`;
+        }
+
+        resultView.innerHTML = "<div class='loading-msg'>말씀을 가져와서 번역하는 중...</div>";
+
+        try {
+            // 2. 성경 API 호출
+            const bRes = await fetch(`https://bible-api.com/${encodeURIComponent(engQuery)}`);
+            const bData = await bRes.json();
+
+            if (!bData.text) throw new Error("Bible data not found");
+
+            // 3. 번역 API 호출 (MyMemory API)
+            const tRes = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(bData.text)}&langpair=en|ko`);
+            const tData = await tRes.json();
+            const translatedText = tData.responseData.translatedText;
+
+            // 4. 결과 화면 표시
+            resultView.innerHTML = `
+                <span class="verse-title" id="resRef">${bData.reference}</span>
+                <div class="original-text">${bData.text}</div>
+                <div class="translated-text" id="resContent">${translatedText}</div>
+            `;
+
+        } catch (error) {
+            resultView.innerHTML = "<div class='loading-msg' style='color:red;'>검색이나 번역에 실패했습니다. 형식(예: 요한 3:16)을 확인해주세요.</div>";
+        }
+    }
+
+    function copyVerse() {
+        const content = document.getElementById('resContent')?.innerText;
+        const ref = document.getElementById('resRef')?.innerText;
+        if (!content) return alert("복사할 내용이 없습니다.");
+
+        navigator.clipboard.writeText(`${content}\n(${ref} 번역본)`).then(() => {
+            alert("번역된 말씀이 복사되었습니다!");
+        });
+    }
+</script>
+
+</body>
+</html>
+
